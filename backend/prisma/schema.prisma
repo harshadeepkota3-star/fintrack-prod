@@ -1,0 +1,211 @@
+// FinTrack Database Schema
+// Matches frontend types.ts EXACTLY
+// Field names use snake_case to match frontend conventions
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============= USER (for authentication) =============
+model User {
+  id            String   @id @default(uuid())
+  username      String   @unique
+  password_hash String
+  created_at    DateTime @default(now())
+
+  @@map("users")
+}
+
+// ============= TOWN =============
+model Town {
+  town_id      String   @id @default(uuid())
+  town_name    String
+  status       String   @default("Active") // Active, Inactive, Deleted
+  created_date DateTime @default(now())
+
+  borrowers Borrower[]
+  groups    Group[]
+
+  @@map("towns")
+}
+
+// ============= BORROWER =============
+model Borrower {
+  borrower_id    String   @id @default(uuid())
+  full_name      String
+  parent_name    String
+  spouse_name    String?
+  age            Int
+  phone_number   String
+  aadhaar_number String   @default("")
+  address        String
+  town_id        String
+  group_id       String?
+  documents      String[] @default([])
+  notes          String?
+  profile_photo  String?
+  status         String   @default("Active") // Active, Inactive, Deleted
+  created_date   DateTime @default(now())
+
+  town  Town   @relation(fields: [town_id], references: [town_id])
+  group Group? @relation("GroupMembers", fields: [group_id], references: [group_id])
+
+  // As group leader
+  led_groups    Group[] @relation("GroupLeader")
+  
+  // Individual loans
+  loans         Loan[]
+  
+  // Distribution in group loans
+  distributions LoanDistribution[]
+
+  @@map("borrowers")
+}
+
+// ============= GROUP =============
+model Group {
+  group_id        String   @id @default(uuid())
+  group_name      String
+  town_id         String
+  group_leader_id String
+  status          String   @default("Active") // Active, Inactive, Deleted
+  created_date    DateTime @default(now())
+
+  town    Town       @relation(fields: [town_id], references: [town_id])
+  leader  Borrower   @relation("GroupLeader", fields: [group_leader_id], references: [borrower_id])
+  members Borrower[] @relation("GroupMembers")
+  loans   Loan[]
+
+  @@map("groups")
+}
+
+// ============= LOAN =============
+model Loan {
+  loan_id         String   @id @default(uuid())
+  parent_loan_id  String?
+  loan_type       String   // Group, Individual, Catchup
+  borrower_id     String?
+  group_id        String?
+  lending_amount  Float
+  emi_amount      Float
+  tenure_value    Int
+  tenure_type     String   // Weekly, Monthly, Yearly, One-time
+  interest_amount Float
+  start_date      String
+  end_date        String
+  emi_count       Int
+  loan_status     String   @default("Active") // Active, Closed, Deleted, Overdue, Ending Soon
+  joining_week    Int?
+  upfront_paid    Float?
+  created_date    DateTime @default(now())
+
+  // Relations
+  parent_loan   Loan?  @relation("CatchupLoan", fields: [parent_loan_id], references: [loan_id])
+  child_loans   Loan[] @relation("CatchupLoan")
+  
+  borrower      Borrower? @relation(fields: [borrower_id], references: [borrower_id])
+  group         Group?    @relation(fields: [group_id], references: [group_id])
+  
+  schedule      EmiSchedule[]
+  payments      Payment[]
+  distributions LoanDistribution[]
+
+  @@map("loans")
+}
+
+// ============= LOAN DISTRIBUTION (for group loans) =============
+model LoanDistribution {
+  id          String @id @default(uuid())
+  loan_id     String
+  borrower_id String
+  amount      Float
+
+  loan     Loan     @relation(fields: [loan_id], references: [loan_id], onDelete: Cascade)
+  borrower Borrower @relation(fields: [borrower_id], references: [borrower_id])
+
+  @@unique([loan_id, borrower_id])
+  @@map("loan_distributions")
+}
+
+// ============= EMI SCHEDULE =============
+model EmiSchedule {
+  emi_id              String   @id @default(uuid())
+  loan_id             String
+  emi_number          Int
+  due_date            String
+  emi_amount          Float
+  principal_component Float
+  interest_component  Float
+  paid_principal      Float    @default(0)
+  paid_interest       Float    @default(0)
+  balance_amount      Float
+  status              String   @default("Pending") // Pending, Partial, Paid, Overdue
+  last_updated_at     DateTime @default(now())
+
+  loan        Loan                @relation(fields: [loan_id], references: [loan_id], onDelete: Cascade)
+  allocations PaymentAllocation[]
+
+  @@unique([loan_id, emi_number])
+  @@map("emi_schedules")
+}
+
+// ============= PAYMENT =============
+model Payment {
+  payment_id   String   @id @default(uuid())
+  loan_id      String
+  payment_date String
+  amount_paid  Float
+  payment_type String   // REGULAR, BULK, CATCHUP
+  collected_by String
+  notes        String?
+  is_deleted   Boolean  @default(false)
+  created_at   DateTime @default(now())
+
+  loan        Loan                @relation(fields: [loan_id], references: [loan_id])
+  mode_splits PaymentModeSplit[]
+  allocations PaymentAllocation[]
+
+  @@map("payments")
+}
+
+// ============= PAYMENT MODE SPLIT =============
+model PaymentModeSplit {
+  id         String @id @default(uuid())
+  payment_id String
+  mode       String // Cash, UPI
+  amount     Float
+
+  payment Payment @relation(fields: [payment_id], references: [payment_id], onDelete: Cascade)
+
+  @@map("payment_mode_splits")
+}
+
+// ============= PAYMENT ALLOCATION =============
+model PaymentAllocation {
+  allocation_id       String @id @default(uuid())
+  payment_id          String
+  emi_id              String
+  principal_allocated Float
+  interest_allocated  Float
+
+  payment Payment     @relation(fields: [payment_id], references: [payment_id], onDelete: Cascade)
+  emi     EmiSchedule @relation(fields: [emi_id], references: [emi_id], onDelete: Cascade)
+
+  @@map("payment_allocations")
+}
+
+// ============= AUDIT LOG =============
+model AuditLog {
+  id        String   @id @default(uuid())
+  entity_id String
+  action    String
+  details   String
+  timestamp DateTime @default(now())
+
+  @@map("audit_logs")
+}
