@@ -252,6 +252,14 @@ const LoansHub = () => {
 
   const filteredLoans = data.loans.filter(l => {
     if (l.loan_status === LoanStatus.DELETED) return false;
+
+    // Apply "Ending Soon" filter: only borrowers/groups who paid EMIs and have <= 2 pending EMIs
+    if (filter === 'ending_soon') {
+      const paidCount = l.schedule.filter(emi => emi.status === EmiStatus.PAID).length;
+      const pendingCount = l.schedule.filter(emi => emi.status !== EmiStatus.PAID).length;
+      if (paidCount === 0 || pendingCount > 2 || pendingCount === 0) return false;
+    }
+
     if (!search) return true;
     const s = search.toLowerCase();
     const loanGroup = data.groups.find(g => g.group_id === l.group_id);

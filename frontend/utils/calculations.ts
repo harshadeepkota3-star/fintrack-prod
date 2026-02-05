@@ -17,16 +17,16 @@ export const calculateEndDate = (startDate: string, tenure: number, type: Tenure
 };
 
 export const generateEmiSchedule = (
-  loanId: string, 
-  startDate: string, 
-  tenure: number, 
-  type: TenureType, 
+  loanId: string,
+  startDate: string,
+  tenure: number,
+  type: TenureType,
   totalAmount: number,
   emiAmount: number
 ): EmiScheduleEntry[] => {
   const schedule: EmiScheduleEntry[] = [];
   const start = parseISO(startDate);
-  
+
   const totalPayable = emiAmount * tenure;
   const interestTotal = totalPayable - totalAmount;
   const principalPerEmi = totalAmount / tenure;
@@ -62,16 +62,17 @@ export const generateEmiSchedule = (
 
 export const getAggregatedLoanStatus = (loan: Loan): LoanStatus => {
   if (loan.loan_status === LoanStatus.CLOSED) return LoanStatus.CLOSED;
-  
+
   const today = startOfToday();
-  const unpaidOverdue = loan.schedule.some(e => 
+  const unpaidOverdue = loan.schedule.some(e =>
     e.status !== EmiStatus.PAID && isBefore(parseISO(e.due_date), today)
   );
 
   if (unpaidOverdue) return LoanStatus.OVERDUE;
 
+  const paidCount = loan.schedule.filter(e => e.status === EmiStatus.PAID).length;
   const remaining = loan.schedule.filter(e => e.status !== EmiStatus.PAID).length;
-  if (remaining <= 2 && remaining > 0) return LoanStatus.ENDING_SOON;
+  if (paidCount > 0 && remaining <= 2 && remaining > 0) return LoanStatus.ENDING_SOON;
 
   return LoanStatus.ACTIVE;
 };
